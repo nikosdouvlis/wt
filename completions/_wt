@@ -1,0 +1,127 @@
+#compdef wt
+
+_wt_features() {
+  local root features
+  root=$(_wt_find_root)
+  [[ -z "$root" ]] && return
+
+  if [[ -f "$root/.wt/state.json" ]]; then
+    features=($(cat "$root/.wt/state.json" | grep -o '"[^"]*":.*"status"' | cut -d'"' -f2))
+    _describe 'features' features
+  fi
+}
+
+_wt_repos() {
+  local root repos_path repos
+  root=$(_wt_find_root)
+  [[ -z "$root" ]] && return
+
+  if [[ -f "$root/.wt/config.json" ]]; then
+    repos_path=$(cat "$root/.wt/config.json" | grep '"repos"' | cut -d'"' -f4)
+    [[ "$repos_path" == "." ]] && repos_path="$root" || repos_path="$root/$repos_path"
+
+    if [[ -d "$repos_path" ]]; then
+      repos=($(find "$repos_path" -maxdepth 2 -name ".git" -type d 2>/dev/null | xargs -I{} dirname {} | xargs -I{} basename {}))
+      _describe 'repos' repos
+    fi
+  fi
+}
+
+_wt_find_root() {
+  local dir="$PWD"
+  while [[ "$dir" != "/" ]]; do
+    [[ -d "$dir/.wt" ]] && echo "$dir" && return
+    dir=$(dirname "$dir")
+  done
+}
+
+_wt_config_keys() {
+  local keys=(
+    'repos:Path to repos directory'
+    'workspaces:Path to workspaces directory'
+    'branchPrefix:Prefix for branch names'
+    'openCommand:Command for -o flag'
+    'defaultWorktrees:Repos to create as worktrees'
+    'defaultSymlinks:Repos to create as symlinks'
+  )
+  _describe 'config keys' keys
+}
+
+_wt() {
+  local -a commands
+  commands=(
+    'init:Initialize a new wt workspace'
+    'new:Create a new feature workspace'
+    'rm:Remove a feature'
+    'ls:List all features'
+    'open:Open editor in workspace'
+    'add:Add repo to current workspace'
+    'set:Set feature status'
+    'doctor:Check workspace health'
+    'config:Show or update configuration'
+  )
+
+  _arguments -C \
+    '1: :->command' \
+    '*:: :->args'
+
+  case $state in
+    command)
+      _describe 'commands' commands
+      ;;
+    args)
+      case $words[1] in
+        init)
+          _arguments \
+            '1:path:_files -/' \
+            '--flat[Repos at root level]'
+          ;;
+        new)
+          _arguments \
+            '1:feature name:' \
+            '(-o --open)'{-o,--open}'[Open editor after creating]'
+          ;;
+        rm)
+          _arguments \
+            '1:feature:_wt_features' \
+            '(-f --force)'{-f,--force}'[Force remove]' \
+            '(-a --all)'{-a,--all}'[Remove all done features]'
+          ;;
+        open)
+          _arguments \
+            '1:feature:_wt_features'
+          ;;
+        add)
+          _arguments \
+            '1:repo:_wt_repos' \
+            '(-l --link)'{-l,--link}'[Create symlink instead of worktree]'
+          ;;
+        set)
+          _arguments \
+            '1:status:(wip done)'
+          ;;
+        config)
+          _arguments -C \
+            '1: :->subcmd' \
+            '*:: :->subargs'
+          case $state in
+            subcmd)
+              local -a subcmds
+              subcmds=('get:Show config value' 'set:Update config value')
+              _describe 'subcommands' subcmds
+              ;;
+            subargs)
+              case $words[1] in
+                get|set)
+                  _arguments '1:key:_wt_config_keys'
+                  ;;
+              esac
+              ;;
+          esac
+          ;;
+      esac
+      ;;
+  esac
+}
+
+_wt "$@"
